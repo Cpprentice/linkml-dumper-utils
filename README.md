@@ -170,3 +170,142 @@ test = MyClass(x=42)
 data = as_json_ld(test)
 
 ```
+
+
+# Loading and Dumping for XML Data
+
+This package now also adds `XmlDumper` and `XmlLoader` classes to extend the LinkML functionality to work with XML data.
+However, the nature of XML can not be captured entirely with the base functionality of LinkML.
+To work with XML it is necessary to put some Extensions on your LinkML schema.
+
+## Base class with type designator
+
+To reconstruct everything correctly, we must induce an explicit type designator for XML structures. The name is fixed right now and it must be `xml_type_designator`.
+To have that work properly you should introduce a base class that is the base class of all other classes. This can look like the following
+
+```python
+
+builder.add_slot(SlotDefinition(
+    name="xml_type_designator",
+    slot_uri="ex:xml_type_designator",
+    designates_type=True,
+    range="uriorcurie",
+    required=True
+))
+
+builder.add_class(ClassDefinition(
+    name="XmlBaseType",
+    slots=['xml_type_designator']
+))
+
+
+# And then for all classes use "is_a=XmlBaseType"
+
+builder.add_class(ClassDefinition(
+    name="Root",
+    is_a="XmlBaseType",
+    ...
+))
+
+builder.add_class(ClassDefinition(
+    name="SomeOtherClass",
+    is_a="XmlBaseType",
+    ...
+))
+
+
+```
+
+In case your model uses inheritance - just make sure to give the new base class to everything that otherwise would not have a `is_a` already.
+
+## Extensions for slots and all classes
+
+Each slot and class needs to encode its used xml tag or attribute name.
+
+This can be done using the `xml:qualifiedNames` extension in the slot definition:
+
+```python
+
+builder.add_slot(SlotDefinition(
+    name="someSlot",
+    extensions=[
+        Extension("xml:qualifiedNames", ["{https://example.com}tagName"])
+    ],
+    ...
+))
+
+# or
+
+builder.add_class(ClassDefinition(
+    name="SomeClass",
+    extensions=[
+        Extension("xml:qualifiedNames", ["{https://example.com}tagName"])
+    ],
+    ...
+))
+
+```
+
+This allows the loader class to successfully identify the slot based on the XML parsed.
+
+While the extensions on the class definitions are used for dumping, as each class knows how it needs to be serialized.
+
+
+## Attributes
+
+To encode an attribute correctly when dumping to XML the schema must contain the type hint for that also as an extension:
+
+```python
+builder.add_slot(SlotDefinition(
+    name="slotName",
+    extensions=[
+        Extension("xml:qualifiedNames", ["{https://example.com}tagName"]),
+        Extension("xml:kind", "XsdAttribute")
+    ],
+    ...
+))
+```
+
+Then the dumper will use this accordingly and produce an attribute instead.
+It depends on your XML whether the attributes are using qualified names or not.
+Just change the qualified name to be without prefix in that case
+
+```python
+builder.add_slot(SlotDefinition(
+    name="slotName",
+    extensions=[
+        Extension("xml:qualifiedNames", ["tagName"]),
+        Extension("xml:kind", "XsdAttribute")
+    ],
+    ...
+))
+```
+
+## Prefixes
+
+The prefixes must match in the following pattern to your XML namespaces:
+
+```python
+builder = SchemaBuilder()
+builder.add_prefix("ex", "https://example.com#")
+# this matches the XML namespace "https://example.com" which is usually displayed as "{https://example.com}tagName"
+```
+
+So make sure to append a hash to your prefix definitions coming from XML namespaces.
+
+
+## Special rules for the Root Class
+
+For the root class `tree_root=True` there is an additional constraint, as that also requires the extension mentioned for the slot as well as a matching `class_uri`.
+
+```python
+builder.add_class(ClassDefinition(
+    name="ClassName",
+    tree_root=True,
+    class_uri="ex:className",  # <-- this must match the tag name not the class Name
+    extensions=[
+        Extension("xml:qualifiedNames", ["{https://example.com}className"])
+    ],
+    ...
+))
+```
